@@ -88,10 +88,24 @@ else
 fi
 
 if [[ "${SOURCEFORGE_UPLOAD}" == "true" ]]; then
-  sshpass -p "${SOURCEFORGE_PASSWORD}" scp -o StrictHostKeyChecking=no \
-    "output/${LATEST_ISO_NAME}" "${SOURCEFORGE_USERNAME}@${SOURCEFORGE_HOST}:${SOURCEFORGE_LATEST_PATH}/${LATEST_ISO_NAME}"
-  sshpass -p "${SOURCEFORGE_PASSWORD}" scp -o StrictHostKeyChecking=no \
-    "output/${NEW_ISO_NAME}" "${SOURCEFORGE_USERNAME}@${SOURCEFORGE_HOST}:${SOURCEFORGE_ARCHIVE_ROOT}/${SOURCEFORGE_DIR}/${NEW_ISO_NAME}"
+  # SourceForge is a mirror and its upload host is often down. Retry a few
+  # times, then warn and carry on: the ISO is already on the CDN, and the
+  # build must not fail (and skip the rakuos.org notification) because of it.
+  sf_upload() {
+    local src="$1" dest="$2" try
+    for try in 1 2 3 4; do
+      if sshpass -p "${SOURCEFORGE_PASSWORD}" scp -o StrictHostKeyChecking=no \
+           -o ConnectTimeout=30 "${src}" "${SOURCEFORGE_USERNAME}@${SOURCEFORGE_HOST}:${dest}"; then
+        return 0
+      fi
+      echo "SourceForge upload of ${src} failed (try ${try}/4)." >&2
+      sleep $((try * 30))
+    done
+    echo "::warning::SourceForge upload of ${src} failed after 4 tries; skipped. Upload it later by hand."
+    return 1
+  }
+  sf_upload "output/${LATEST_ISO_NAME}" "${SOURCEFORGE_LATEST_PATH}/${LATEST_ISO_NAME}" || true
+  sf_upload "output/${NEW_ISO_NAME}" "${SOURCEFORGE_ARCHIVE_ROOT}/${SOURCEFORGE_DIR}/${NEW_ISO_NAME}" || true
 else
   echo "SourceForge upload disabled; skipping."
 fi
